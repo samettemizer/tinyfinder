@@ -12,12 +12,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-import httpx
 from fastapi import UploadFile
 from PIL import Image, ImageOps
 
 from . import config, db
 from .messages import messages
+from .remote_fetch import RemoteFetchError, RemoteFileTooLarge, fetch_public_url
 
 IMG_EXTS = {"jpg", "jpeg", "png", "gif"}
 IMG_FORMAT_BY_EXT = {"jpg": "JPEG", "jpeg": "JPEG", "png": "PNG", "gif": "GIF"}
@@ -381,16 +381,13 @@ async def store_remote_file(url: str, file_type: str, upload_options: dict[str, 
     if file_type == "img" and not is_valid_img_ext(filename):
         return messages.str("alert_allowed-formats") % (filename, "gif,jpg,jpeg,png")
 
+    max_size = config.TF_MAX_IMG_SIZE if file_type == "img" else config.TF_MAX_FILE_SIZE
     try:
-        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
-            response = await client.get(url)
-            response.raise_for_status()
-            content = response.content
-    except Exception:
+        content = await fetch_public_url(url, max_size)
+    except RemoteFileTooLarge:
+        return messages.str("alert_max-allowed-size") % (filename, round_file_size(bytes_value=max_size))
+    except RemoteFetchError:
         return "Remote file could not read!"
-
-    if file_type == "img" and len(content) > config.TF_MAX_IMG_SIZE and not (upload_options.get("width") and upload_options.get("height")):
-        return messages.str("alert_max-allowed-size") % (filename, round_file_size(bytes_value=config.TF_MAX_IMG_SIZE))
 
     class RemoteUpload:
         def __init__(self, filename: str, content: bytes) -> None:
