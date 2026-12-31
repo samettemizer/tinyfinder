@@ -6,8 +6,7 @@ import mimetypes
 import logging
 from datetime import datetime
 from pathlib import Path
-from typing import Any
-
+from typing import Any, Literal
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -34,6 +33,10 @@ from .file_service import (
     zip_single_file,
 )
 from .messages import messages
+
+
+# Also the folder name under uploads/, so nothing else may come from the request.
+FileType = Literal["img", "file"]
 
 
 class IgnoreHealthcheckFilter(logging.Filter):
@@ -130,17 +133,17 @@ async def app_settings(request: Request) -> Response:
 
 @app.get("/file/manager", response_class=HTMLResponse, include_in_schema=False)
 @app.get("/file/manager/", response_class=HTMLResponse, include_in_schema=False)
-async def manager_archive(request: Request, type: str = Query("img")) -> str:
+async def manager_archive(request: Request, type: FileType = Query("img")) -> str:
     return render_template("archive.html", type=type, url_app=app_url(request))
 
 
 @app.get("/file/manager/basic", response_class=HTMLResponse, include_in_schema=False)
-async def manager_basic(type: str = Query("img")) -> str:
+async def manager_basic(type: FileType = Query("img")) -> str:
     return render_template("basic.html", type=type)
 
 
 @app.post("/file/manager/filter")
-async def manager_filter(request: Request, type: str = Query("img")) -> JSONResponse:
+async def manager_filter(request: Request, type: FileType = Query("img")) -> JSONResponse:
     form = await request.form()
     title = str(form.get("TF_filetitle", ""))
     rows = db.fetch_items(type, title, "Guest User")
@@ -320,7 +323,7 @@ async def manager_crop_post(id: int = Query(...), x: int = Form(...), y: int = F
 async def file_upload(
     request: Request,
     mode: str = Query("archive"),
-    type: str = Query("img"),
+    type: FileType = Query("img"),
     tf_tmp_id: str = Query("", alias="tf-tmp-id"),
     aspect_ratio: str = Query(""),
     upload_options_qs: str | None = Query(None, alias="upload_options"),
@@ -392,7 +395,7 @@ async def file_upload(
 
 
 @app.post("/file/upload/remote", include_in_schema=False)
-async def file_upload_remote(request: Request, type: str = Query("img")) -> JSONResponse:
+async def file_upload_remote(request: Request, type: FileType = Query("img")) -> JSONResponse:
     form = await request.form()
     raw_options = str(form.get("upload_options", ""))
     options = parse_upload_options(raw_options)
